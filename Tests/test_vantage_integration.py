@@ -58,16 +58,22 @@ class VantageIntegrationTests(unittest.TestCase):
         after = [line for line in actual.splitlines()
                  if line.startswith("import ") and line != BRIDGE_IMPORT]
         self.assertEqual(before, after)
-        for obsolete in ("RTM_GETNEIGH", "AF_BRIDGE", "bridge_table", "fdb_last",
+        for obsolete in ("AF_BRIDGE", "bridge_table", "fdb_last",
                          "fdb_le", "FDB_DUMP_S", "FDB_PARSE"):
             self.assertNotIn(obsolete, actual)
         # Keep newer upstream wireless, aliases, quiet clients and thermal code.
         first, last = "function norm_mac(v)", "function netdev(v)"
         self.assertEqual(original[original.index(first):original.index(last)],
                          actual[actual.index(first):actual.index(last)])
-        # The separate route lookup still uses rtnl; only the FDB dump is removed.
-        suffix = "function routes()"
-        self.assertEqual(original[original.index(suffix):], actual[actual.index(suffix):])
+        # Preserve IPv4/IPv6 neighbours and route lookup after the wired collector.
+        before_wired, after_wired = (text.split("function wired() {", 1)[1]
+                                     for text in (original, actual))
+        collector, suffix = after_wired.split("\n}\n", 1)
+        self.assertNotIn("RTM_GETNEIGH", collector)
+        self.assertEqual(before_wired.split("\n}\n", 1)[1], suffix)
+        for line in original.splitlines():
+            if line.startswith("const NEIGH_FRESH_S "):
+                self.assertIn(line, actual.splitlines())
 
     def test_unrelated_import_order_does_not_break_collector_adaptation(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -84,10 +90,14 @@ class VantageIntegrationTests(unittest.TestCase):
 
     def test_changed_upstream_query_fails_before_modifying_package(self):
         self.assert_upstream_drift_rejected(
-            "rtnl.request(rtnl.const.RTM_GETNEIGH", "upstream_new_collector(rtnl.const.RTM_GETNEIGH")
+            "{ family: rtnl.const.AF_BRIDGE }", "{ family: upstream_bridge_family }")
 
     def test_missing_netlink_import_fails_before_modifying_package(self):
         self.assert_upstream_drift_rejected("import * as rtnl from 'rtnl';", "")
+
+    def test_duplicate_fdb_constant_fails_before_modifying_package(self):
+        self.assert_upstream_drift_rejected("const FDB_PARSE =",
+                                            "const FDB_PARSE = 1;\nconst FDB_PARSE =")
 
     def assert_upstream_drift_rejected(self, old, new):
         with tempfile.TemporaryDirectory() as directory:

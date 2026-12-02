@@ -113,6 +113,13 @@ class ProxyPackageTests(unittest.TestCase):
             destination = Path(directory) / "daede"
             result = prepare("daede", destination)
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+            for package in ("dae", "daed"):
+                recipe = (destination / package / "Makefile").read_text(encoding="utf-8")
+                self.assertEqual(["$(GO_PKG)"],
+                                 re.findall(r"^GO_PKG_BUILD_PKG:=(.*)$", recipe, re.M))
+            widgets = destination / "luci-app-daede/htdocs/luci-static/resources/view/daede/widgets.js"
+            self.assertIn("showHint(_('Switch failed.') + ' ' + (e.message || e));",
+                          widgets.read_text(encoding="utf-8"))
             record = (destination / "ci/DAEDE-SOURCE.txt").read_text()
             self.assertIn(selection("daede")["commit"], record)
             self.assertIn("PACKAGING_TAG=v2026.11.04-test", record)

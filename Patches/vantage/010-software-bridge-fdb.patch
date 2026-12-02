@@ -25,13 +25,6 @@ index 341b0b6..8e59a16 100644
 -import * as rtnl from 'rtnl';
 +import * as rtnl from 'rtnl';
 +import { read_bridge_fdb } from 'vantage_bridge';
-@@ -80,6 +77,4 @@ const NET = '/sys/class/net';
- const FDB_LIMIT = 4096;           // forwarding entries, all bridges together, before wired() lists none
- const FDB_ENTRY = 16;             // sizeof(struct __fdb_entry), brforward's record
--const FDB_DUMP_S = 30;            // the netlink dump at least this often (VLANs, static entries)
--const FDB_PARSE = 512;            // brforward records read one by one, all bridges; above: the dump each call
- const NETWORK = 'network';        // read only, by switches(): switch_vlan sections
- const BOARD = '/etc/board.json';
 @@ -527,71 +522,4 @@ function netdev(v) {
  }
  

@@ -2,9 +2,7 @@ diff --git a/dae/Makefile b/dae/Makefile
 index f92c4c5..123f063 100644
 --- a/dae/Makefile
 +++ b/dae/Makefile
-@@ -32,7 +32,7 @@ PATCH_DIR:=$(CURDIR)/patches_arm
- endif
- 
+@@ -27,5 +27,5 @@
  GO_PKG:=github.com/daeuniverse/dae
 -GO_PKG_EXCLUDES:=control/kern/tests
 +GO_PKG_BUILD_PKG:=$(GO_PKG)
@@ -35,9 +33,7 @@ diff --git a/daed/Makefile b/daed/Makefile
 index 9122e11..3a6ab0f 100644
 --- a/daed/Makefile
 +++ b/daed/Makefile
-@@ -32,6 +32,7 @@ PATCH_DIR:=$(CURDIR)/patches_arm
- endif
- 
+@@ -27,4 +27,5 @@
  GO_PKG:=github.com/daeuniverse/dae-wing
 +GO_PKG_BUILD_PKG:=$(GO_PKG)
  
@@ -144,8 +140,9 @@ diff --git a/luci-app-daede/htdocs/luci-static/resources/view/daede/widgets.js b
 index 843fcba..1ef130d 100644
 --- a/luci-app-daede/htdocs/luci-static/resources/view/daede/widgets.js
 +++ b/luci-app-daede/htdocs/luci-static/resources/view/daede/widgets.js
-@@ -141,7 +141,7 @@ function renderBackendSwitcher(ctx, onSwitched, initialHint) {
- 				.catch(function(e) {
+@@ -128,7 +128,7 @@ function buildBackendSegment(ctx, onSwitched, showHint) {
+-				.catch(function() {
++				.catch(function(e) {
  					busy = false;
  					Array.prototype.forEach.call(segment.querySelectorAll('button'), function(b) { b.disabled = false; });
 -					showHint(_('Switch failed.'));
