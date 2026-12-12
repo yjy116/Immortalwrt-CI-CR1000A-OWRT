@@ -46,6 +46,9 @@ writefile(NET + '/br-lan/brforward', dynamic +
 	record('01:00:5e:00:53:02', 1, {}) +
 	record('02:00:5e:00:53:03', 99, {}));
 let reply = hosts();
+if (index(readfile(PLUGIN), 'function neighbours()') >= 0)
+	equal(reply.neighbours, [{ mac: '02:00:5e:00:53:42', dev: 'eth0', seen: 2 }],
+		'IP neighbours still merge IPv4 and IPv6 using the fresher age');
 equal(length(reply.hosts), 1, 'local multicast and removed ports excluded');
 equal(reply.hosts[0], { mac: FIRST_HOST, port: 'lan2', bridge: 'br-lan', vlan: null, seen: 2 },
 	'learned host high port number and age survive without hardware dump');

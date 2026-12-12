@@ -139,10 +139,12 @@ DAE/DAED 自动跟随 [kenzok8/openwrt-daede 的最新正式 Release](https://gi
 
 2026-12-02 验证主线 `b166c48`（1.3.0）：旧 FDB 常量按声明名唯一匹配后删除，不依赖相邻代码；保留上游新增的 IPv4/IPv6 邻居表查询及其时效参数，仍仅替换有线硬件桥表扫描。
 
-- `Scripts/Vantage.sh` 仅修正 `luci-app-vantage` 的采集入口，并安装 `Patches/vantage/vantage_bridge.uc`。读取内核维护的 `/sys/class/net/*/brforward` 软件桥表，不扫描交换机硬件表，不改变 PPE/NSS、LAN/WAN、代理、主题或插件选择。
+2026-12-12 验证主线 `b0f14f6`（1.3.4）：[上游 #244](https://github.com/anothaDev/luci-theme-vantage/pull/244) 调整了大表的缓存策略，仍会发起硬件桥表查询。改为由 `Scripts/Vantage.py` 在内存中定位并转换有线采集函数和相关缓存声明，不再对整段注释和缓存策略应用文本补丁。原始硬件查询、记录长度、数量限制或关键输出字段不符合预期时，写入前明确报错。保留上游有线设备过滤、IPv4/IPv6 邻居查询和路由查询。
+
+- `Scripts/Vantage.sh` 在 CI 中记录 Vantage 源码提交，调用转换脚本并安装 `Patches/vantage/vantage_bridge.uc`。读取内核维护的 `/sys/class/net/*/brforward` 软件桥表，不扫描交换机硬件表，不改变 PPE/NSS、LAN/WAN、代理、主题或插件选择。
 - 保留上游每端口 128、总计 512 个返回项及 4096 条 FDB 的既有保护；排除本机、多播和已移除端口。读表失败或记录不完整明确报错，不伪装成空列表。ACL 不变。
 - 软件桥接口不提供 VLAN ID，`vlan` 明确为 `null`；零活动时间无法区分静态条目和刚学习条目，因此 `seen` 返回 `null`。当前实测为未开启 VLAN 过滤的 CR1000A 桥接；此接口不能用于精确展示 VLAN-aware bridge 的分 VLAN 客户端，不改动实际 VLAN 配置。
-- 正式/测试和 WiFi-YES/NO 共用该步骤。仍跟随 Vantage 上游版本，不锁旧包；上游修改对应采集代码时严格应用失败，提示重新评估，不静默跳过。上游解决硬件扫描问题后应核对并移除此修正。
+- 正式/测试和 WiFi-YES/NO 共用该步骤。仍跟随 Vantage 上游 `main`，不锁旧包，不跳过检查。上游解决硬件扫描问题后应核对并移除此修正。
 
 2026-11-03 实机仅备份并更新两个采集文件，再重载 `rpcd`，没有重启路由器、代理或网络服务。更新后 `luci.vantage wired` 三次均约 0.04 秒，页面恢复约 5 秒刷新，并保留 3 台有线设备。这是当时 `1.0.12` 的运行验证，不代表 `1.0.19` 已编译完成或已刷机验证；本次适配没有操作运行中的路由器。
 
@@ -221,6 +223,6 @@ bash Tests/test_mihomo_conflicts.sh
 bash Tests/test_geodata_updater.sh
 ```
 
-Vantage 的真实 ucode 采集回归需在有 `ucode`、`fs`、`uci` 和 `ubus` 模块的环境运行。先对 Vantage 的测试副本运行 `bash Scripts/Vantage.sh /path/to/vantage-copy`，再运行 `sh Tests/test_vantage_wired.sh /path/to/vantage-copy/luci-app-vantage/root/usr/share/rpcd/ucode/luci.vantage`。测试只读取合成桥表，拦截并拒绝硬件 netlink 查询，最长 60 秒；不操作真实网络或 UCI 配置。已在实机 ucode 上分别验证 1.0.12 和 1.0.13 的采集逻辑。
+Vantage 的真实 ucode 采集回归需提供 `ucode` 及插件导入的模块（新版包括 `fs`、`uci`、`ubus` 和 `nl80211`）。先对 Vantage 的测试副本运行 `bash Scripts/Vantage.sh /path/to/vantage-copy`，再运行 `sh Tests/test_vantage_wired.sh /path/to/vantage-copy/luci-app-vantage/root/usr/share/rpcd/ucode/luci.vantage`。测试使用合成桥表和 IPv4/IPv6 邻居记录，拒绝硬件桥表及其他意外 netlink 查询，最长 60 秒；不操作真实网络或 UCI 配置。此前已在实机 ucode 上分别验证 1.0.12 和 1.0.13 的采集逻辑。
 
 检查覆盖双模式并行矩阵及 owrt 分支、WiFi-NO 上游禁用项和 Q6 调整、缓存隔离、模板/插件差集、DSA/恢复/NSS/QoS 配置和 manifest 缺包报错、原生 LAN/WAN/升级/NSS/QoS 文件不被改写、第三射频板级数据、无线默认值转换、Vantage 实际包名、UPnP 唯一来源与追溯记录、Honk/Doona 发布输入，以及 DAE/DAED 迁移和切换。服务测试只替代路由器专有 I/O，不代表实机运行；完整固件仍由 GitHub Actions 验证。
