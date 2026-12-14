@@ -1,10 +1,10 @@
-name: Resolve Proxy Releases
+name: Resolve Proxy Sources
 
 on:
   workflow_call:
     outputs:
       releases:
-        description: Exact formal DAED and Honk releases shared by both firmware variants
+        description: DAED release and Honk main commits shared by both firmware variants
         value: ${{jobs.resolve.outputs.releases}}
 
 permissions:
@@ -17,7 +17,7 @@ jobs:
       releases: ${{steps.select.outputs.releases}}
     steps:
       - uses: actions/checkout@main
-      - name: Select latest formal proxy releases
+      - name: Select latest DAED release and Honk main commit
         id: select
         env:
           GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}

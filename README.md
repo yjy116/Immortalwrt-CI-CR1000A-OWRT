@@ -103,21 +103,24 @@ DAE/DAED 自动跟随 [kenzok8/openwrt-daede 的最新正式 Release](https://gi
 
 2026-12-02 适配 `v2026.11.21-388492d`：Go 构建目标的补丁不再依赖 ARM 打包段，错误提示跟随新版后端切换按钮。保留上游源码归档、哈希及新版页面。
 
-正式及测试工作流均先运行 `PROXY-RELEASES.yml`，分页查询两套插件的 Release 列表，仅在非草稿、非预发布的 `v*` 正式通道中按 `published_at` 选择最新发布（时间相同时按 Release ID），再解析实际 Git 提交，把同一份结果传给 WiFi-YES 和 WiFi-NO。不依赖仓库全局的 `latest` 标记：它可能指向 Honk 独立的 `linux66-*` 实验通道。`linux66-*`、`source-*`、`candidate-*` 等不属于本项目的正式通道，即使误标为非预发布也不选择；日志记录排除数量、选定标签、发布时间和提交。支持附注标签，不使用 Release 的分支名代替提交。没有合规正式发布、查询、检出或校验失败都会明确终止，不回退旧版或开发分支。这里自动更新的是插件，**不会自动同步 `yjy116/immortalwrt:owrt` 源码 fork**。
+正式及测试工作流均先运行 `PROXY-RELEASES.yml`，每次新构建只解析一次两套插件的来源。WiFi-YES 和 WiFi-NO 共用同一组提交 SHA，分别检出后核对，不会因编译期间上游更新而选到不同版本。查询、检出或校验失败会中止构建，不回退旧版。**不会自动同步 `yjy116/immortalwrt:owrt` 源码 fork**。
+
+- DAE/DAED：分页查询 Release 列表，仅在非草稿、非预发布的 `v*` 正式通道中按 `published_at` 选择最新发布（时间相同时按 Release ID），解析标签对应的实际提交。支持附注标签，不使用全局 `latest`，不选 `linux66-*`、`source-*` 或 `candidate-*`。
+- Honk/Doona：直接解析 `kenzok8/openwrt-honk` 的 `refs/heads/main`，不查询打包仓库的 Release 列表，也不等待新标签。
 
 ### Honk + Doona（实验性）
 
-使用 [kenzok8/openwrt-honk 的最新正式 Release](https://github.com/kenzok8/openwrt-honk/releases) 中配套的 `honk` 和 `luci-app-honk`，Doona 页面及中文翻译随 LuCI 包安装，没有单独的 `doona` 配置项。正式与测试工作流的两种 WiFi 模式均包含它们。
+跟随 [kenzok8/openwrt-honk 的 main 分支](https://github.com/kenzok8/openwrt-honk/tree/main)，使用该提交中配套的 `honk` 和 `luci-app-honk`。Doona 页面及中文翻译随 LuCI 包安装，没有单独的 `doona` 配置项。正式与测试工作流的两种 WiFi 模式均包含它们。
 
-- 保留正式发布自带的核心、Doona 和服务脚本配套关系，不单独更新核心或 UI。2026-11-04 核对的正式发布为 `v2026.11.03-r41604962306`，使用 `daeuniverse/honk@77176ff8` 和 Doona `46e153cf`（0.1.0-rc.5）；这是当次检查结果，不是固定版本。
-- `Scripts/Honk.sh` 执行发布源码自带的 `scripts/check.sh`，检查脚本、RPC/ACL、组件对应关系及归档哈希；构建系统下载时再验证核心和 UI 的 SHA256。删除旧的 staging 元数据注入逻辑，直接使用该正式发布中的不可变资产标签和哈希。缺文件、校验失败或哈希为 `SKIP` 都不会被忽略。
+- 跟随的是打包主线，不单独追踪核心或 UI 的开发分支。核心和 Doona 按该提交的配方及 `ci/pins.env` 配套使用。打包提交可能在正式发版前更新，包版本号也可能保持不变。
+- `Scripts/Honk.sh` 执行打包源码自带的 `scripts/check.sh`，检查脚本、RPC/ACL、组件对应关系及归档哈希；构建系统下载时再验证核心和 UI 的 SHA256。配方中的 `source-*` 是配套资源的标签，不是打包仓库的选版依据。缺文件、校验失败或哈希为 `SKIP` 都不会被忽略。
 - 使用已编译的静态 AArch64 核心及 Doona 静态资源，由本仓库的 owrt 构建系统重新打包，不直接安装其他 SDK 的 IPK。构建主机额外安装 Node.js 用于上游检查，不在固件中添加 Node.js，也不引入整套 Rust/Zig 编译链。
 - 复用内核 BTF 和已有 GeoData，补齐 Function/Dynamic Ftrace 支持，不携带 `vmlinux-btf`；最终固件压缩体积和分区校验以实际构建为准。
 - **全新配置默认关闭、未初始化**。沿用新版的启动注册逻辑：只有已初始化且启用的配置才启动 Honk，保留旧的已启用配置升级后可能自动启动。首次使用在 LuCI 页面显式初始化、设置登录凭据后再启用；Doona 由 Honk 提供，初始化后监听 LAN 地址的 9527 端口，不另起服务。
 - 保留 DAE/DAED。Honk 与它们共用 `dae0` / `daens` 等资源，不能同时接管流量；切换前先正常停止当前透明代理，不要强杀。启停保护会明确报告冲突，不能以改端口代替互斥。
 - `Patches/honk/010-shared-datapath-ownership.patch` 修正 2026-11-11 正式包新增的残留资源回收：清理前检查 Honk、DAE、DAED 进程及 `daens` 内的进程；资源被占用或探测失败时拒绝清理并报告原因，避免停止 Honk 时删除其他代理的接口。空闲残留仍按上游逻辑回收。补丁以 `--fuzz=0` 严格应用，失败中止；上游合入等效修复后应核对并移除此适配。`HONK-SOURCE.txt` 同时记录补丁与实际 lifecycle 脚本的 SHA256。
 
-版本和组件来源随 Release 的 `HONK-SOURCE.txt` 发布，包括打包仓库、正式发布标签/编号/时间、实际提交、组件 pins、Makefile 与 AArch64 核心/Doona 归档哈希。后续普通正式版本无需手动改版本号；若上游改变打包接口导致检查失败，需要明确适配后重建，不能跳过校验。当前源码、资产和构建配置检查不能代替刷机验证，BPF verifier/fentry、PPE 交互及真实 TCP/UDP/DNS 流量仍需实机确认。
+在固件 Release 的 `HONK-SOURCE.txt` 中查看 `PACKAGING_BRANCH=main`、`PACKAGING_COMMIT` 和 `PACKAGING_COMMIT_URL`，可定位实际打包提交。文件同时记录组件 pins、Makefile 与 AArch64 核心/Doona 归档哈希。若上游改变打包接口导致检查失败，需要明确适配后重建，不能跳过校验。当前源码、资产和构建配置检查不能代替刷机验证，BPF verifier/fentry、PPE 交互及真实 TCP/UDP/DNS 流量仍需实机确认。
 
 不引入 AX6600 的 Athena LED、内存/设备配置及其他硬件补丁；不恢复 netspeedtest 源，也不启用 MosDNS、speedtestcpp 或旧 luci-app-speedtest。测速采用模板的命令行 iperf3，不保留旧的独立 luci-app-iperf3。
 
@@ -185,7 +188,7 @@ FullCone 已使用 `Config/GENERAL.txt` 的 `CONFIG_PACKAGE_fullconenat-sonic=y`
 gh repo sync yjy116/immortalwrt --source VIKINGYFY/immortalwrt --branch owrt
 ```
 
-这里隔离的是主源码；feeds 和第三方插件仍按现有模板在构建时获取，未全部锁定。Release 中记录实际源码提交和 DAEDE 版本，方便追溯。
+这里隔离的是主源码；feeds 和第三方插件仍按现有模板在构建时获取，未全部锁定。Release 中记录实际源码提交、DAEDE 正式版和 Honk 打包主线提交，方便追溯。
 
 正式和测试工作流共用兼容性缓存规则：源码仓库/分支、平台、构建工具/内核源码、GENERAL/EXTRA/设备配置和构建主机共同生成指纹。WiFi-YES 与 WiFi-NO 使用各自的兼容性指纹，不混用缓存；首次切换到新配置名称需要重新预热。相关变化自动使用新缓存，不匹配旧的宽泛缓存键。
 
@@ -200,7 +203,7 @@ gh repo sync yjy116/immortalwrt --source VIKINGYFY/immortalwrt --branch owrt
 
 ## 本地验证
 
-需要 Bash、Python 3 和 Node.js。准备上述版本的 **owrt 源码**、CI 模板、AX6600 参考仓库，以及本次选定正式 Release 提交的原始 DAED/Honk 仓库副本（未经本地脚本处理）：
+需要 Bash、Python 3 和 Node.js。准备上述版本的 **owrt 源码**、CI 模板、AX6600 参考仓库，以及本次选定的 DAED 正式版和 Honk 打包主线提交的原始仓库副本（未经本地脚本处理）：
 
 ```sh
 export WRT_SOURCE_CHECK=/path/to/immortalwrt-owrt
@@ -209,7 +212,7 @@ export WRT_PLUGIN_REFERENCE=/path/to/AX6600-CI
 export GITHUB_WORKSPACE="$PWD"
 export WRT_PROXY_RELEASES="$(python3 Scripts/ReleaseSource.py resolve)"
 export WRT_DAEDE_UPSTREAM=/path/to/released-openwrt-daede
-export WRT_HONK_UPSTREAM=/path/to/released-openwrt-honk
+export WRT_HONK_UPSTREAM=/path/to/openwrt-honk-main
 bash Scripts/Honk.sh /tmp/cr1000a-honk-check
 export WRT_HONK_CHECK=/tmp/cr1000a-honk-check
 export WRT_VIKING_PACKAGES=/path/to/VIKINGYFY-packages

@@ -1,4 +1,4 @@
-"""Prepare real released packages through the production shell entry points."""
+"""Prepare real upstream packages through the production shell entry points."""
 
 import hashlib
 import json
@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 from test_compatibility import BASH, REPO
-from test_release_source import TIMEOUT, git
+from test_release_source import TIMEOUT, git, honk_selection
 
 
 FIXTURES = {"daede": Path(os.environ["WRT_DAEDE_UPSTREAM"]),
@@ -21,11 +21,14 @@ UPSTREAM_HEADER_LINES = 30
 
 def selection(package, *, fixture=None):
     repository = f"kenzok8/openwrt-{package}"
+    commit = git(fixture or FIXTURES[package], "rev-parse", "HEAD").strip()
+    if package == "honk":
+        return honk_selection(commit)
     return {
         "repository": repository, "tag": "v2026.11.04-test",
         "release_id": 42, "published_at": "2026-11-04T00:00:00Z",
         "url": f"https://github.com/{repository}/releases/tag/v2026.11.04-test",
-        "commit": git(fixture or FIXTURES[package], "rev-parse", "HEAD").strip(),
+        "commit": commit,
     }
 
 
@@ -150,7 +153,11 @@ class ProxyPackageTests(unittest.TestCase):
                                    timeout=TIMEOUT)
             self.assertEqual(0, check.returncode, check.stdout + check.stderr)
             record = (destination / "ci/HONK-SOURCE.txt").read_text()
-            self.assertIn(selection("honk")["commit"], record)
+            commit = selection("honk")["commit"]
+            self.assertIn(f"PACKAGING_COMMIT={commit}\n", record)
+            self.assertIn("PACKAGING_BRANCH=main\n", record)
+            self.assertIn(f"PACKAGING_COMMIT_URL=https://github.com/kenzok8/openwrt-honk/commit/{commit}\n", record)
+            self.assertNotRegex(record, r"PACKAGING_(TAG|RELEASE_ID|RELEASE_URL|PUBLISHED_AT)=")
             for key, path in (("HONK_MAKEFILE_SHA256", "honk/Makefile"),
                               ("LUCI_HONK_MAKEFILE_SHA256", "luci-app-honk/Makefile"),
                               ("HONK_LIFECYCLE_SHA256", "honk/files/lifecycle.sh")):

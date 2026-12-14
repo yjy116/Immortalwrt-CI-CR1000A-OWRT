@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Resolve formal proxy releases once, then check out their exact commits."""
+"""Resolve the DAED release and Honk main once, then check out exact commits."""
 
 import argparse
 from datetime import datetime
@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 
 
 PROVIDERS = {"daede": "kenzok8/openwrt-daede", "honk": "kenzok8/openwrt-honk"}
+HONK_BRANCH = "main"
 API_ROOT = "https://api.github.com/"
 API_TIMEOUT_SECONDS = 30
 RELEASE_PAGE_SIZE = 100
@@ -107,20 +108,54 @@ def resolve_release(repository, fetch):
     return {**selected, "commit": commit}
 
 
+def resolve_honk(fetch):
+    repository = PROVIDERS["honk"]
+    ref = fetch(f"repos/{repository}/git/ref/heads/{HONK_BRANCH}")
+    if not isinstance(ref, dict) or ref.get("ref") != f"refs/heads/{HONK_BRANCH}":
+        raise ValueError("Honk Git ref does not match the packaging branch")
+    target = ref.get("object")
+    if not isinstance(target, dict) or target.get("type") != "commit":
+        raise ValueError("Honk packaging branch must point directly to a commit")
+    selected = {"repository": repository, "branch": HONK_BRANCH, "commit": target.get("sha")}
+    validate_selection("honk", selected)
+    print(f"{repository}: selected branch {HONK_BRANCH} ({selected['commit']})", file=sys.stderr)
+    return selected
+
+
+def resolve_sources(fetch):
+    return {"daede": resolve_release(PROVIDERS["daede"], fetch), "honk": resolve_honk(fetch)}
+
+
 def validate_selection(package, selected):
-    if selected["repository"] != PROVIDERS[package]:
+    if not isinstance(selected, dict) or selected.get("repository") != PROVIDERS[package]:
         raise ValueError("Unexpected package provider")
-    validate_release_fields(PROVIDERS[package], selected)
-    commit = selected["commit"]
+    commit = selected.get("commit")
     if not isinstance(commit, str) or not COMMIT_PATTERN.fullmatch(commit):
-        raise ValueError("Expected an exact release commit SHA")
+        raise ValueError("Expected an exact packaging commit SHA")
+    if package == "honk":
+        if set(selected) != {"repository", "branch", "commit"} or selected["branch"] != HONK_BRANCH:
+            raise ValueError("Expected a Honk main snapshot without release metadata")
+    else:
+        validate_release_fields(PROVIDERS[package], selected)
+
+
+def source_record(package, selected):
+    url = f"https://github.com/{selected['repository']}"
+    commit = selected["commit"]
+    record = {"PACKAGING_REPO": f"{url}.git", "PACKAGING_COMMIT": commit}
+    if package == "honk":
+        return {**record, "PACKAGING_BRANCH": selected["branch"],
+                "PACKAGING_COMMIT_URL": f"{url}/commit/{commit}"}
+    return {**record, "PACKAGING_TAG": selected["tag"], "PACKAGING_RELEASE_ID": selected["release_id"],
+            "PACKAGING_RELEASE_URL": selected["url"], "PACKAGING_PUBLISHED_AT": selected["published_at"]}
 
 
 def checkout(package, destination, selections):
     selected = selections[package]
     validate_selection(package, selected)
     destination = Path(destination)
-    repository = f"https://github.com/{selected['repository']}.git"
+    record = source_record(package, selected)
+    repository = record["PACKAGING_REPO"]
     commit = selected["commit"]
     subprocess.run(["git", "init", str(destination)], check=True)
     command = ["git", "-C", str(destination)]
@@ -130,16 +165,12 @@ def checkout(package, destination, selections):
     actual = subprocess.run([*command, "rev-parse", "HEAD"], check=True,
                             text=True, capture_output=True).stdout.strip()
     if actual != commit:
-        raise ValueError("Checked-out commit differs from the selected release commit")
-    record = {
-        "PACKAGING_REPO": repository, "PACKAGING_COMMIT": actual,
-        "PACKAGING_TAG": selected["tag"], "PACKAGING_RELEASE_ID": selected["release_id"],
-        "PACKAGING_RELEASE_URL": selected["url"], "PACKAGING_PUBLISHED_AT": selected["published_at"],
-    }
+        raise ValueError("Checked-out commit differs from the selected packaging commit")
     path = destination / "ci/RELEASE-SOURCE.txt"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(f"{key}={value}\n" for key, value in record.items()), encoding="utf-8")
-    print(f"Selected {package}: {selected['tag']} ({actual})")
+    ref = selected["branch"] if package == "honk" else selected["tag"]
+    print(f"Selected {package}: {ref} ({actual})")
 
 
 def main():
@@ -151,8 +182,7 @@ def main():
     source.add_argument("destination", type=Path)
     arguments = parser.parse_args()
     if arguments.action == "resolve":
-        releases = {key: resolve_release(repo, fetch_json) for key, repo in PROVIDERS.items()}
-        print(json.dumps(releases, separators=(",", ":")))
+        print(json.dumps(resolve_sources(fetch_json), separators=(",", ":")))
     else:
         selections = json.loads(os.environ["WRT_PROXY_RELEASES"])
         checkout(arguments.package, arguments.destination, selections)

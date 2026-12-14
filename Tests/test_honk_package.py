@@ -1,4 +1,4 @@
-"""Validate native release metadata prepared by Scripts/Honk.sh."""
+"""Validate native packaging main metadata prepared by Scripts/Honk.sh."""
 
 import hashlib
 import os
@@ -45,7 +45,9 @@ class HonkPackageTests(unittest.TestCase):
         for data, hash_key in ((core, "HONK_HASH_AARCH64"), (ui, "PKG_HASH")):
             self.assertRegex(data[hash_key], r"^[0-9a-f]{64}$")
         record = assignments(HONK / "ci/HONK-SOURCE.txt")
-        self.assertRegex(record["PACKAGING_TAG"], r"^v[0-9]")
+        self.assertEqual("main", record["PACKAGING_BRANCH"])
+        self.assertRegex(record["PACKAGING_COMMIT"], r"^[0-9a-f]{40}$")
+        self.assertNotIn("PACKAGING_TAG", record)
         self.assertEqual(hashlib.sha256((HONK / "honk/Makefile").read_bytes()).hexdigest(),
                          record["HONK_MAKEFILE_SHA256"])
 
