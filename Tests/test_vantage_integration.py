@@ -78,14 +78,16 @@ class VantageIntegrationTests(unittest.TestCase):
         self.assertEqual(original[original.index(first):original.index(last)],
                          actual[actual.index(first):actual.index(last)])
         # Preserve IPv4/IPv6 neighbours and route lookup after the wired collector.
-        before_wired, after_wired = (text.split("function wired() {", 1)[1]
-                                     for text in (original, actual))
+        signature = next(line for line in original.splitlines() if line.startswith("function wired("))
+        self.assertEqual(actual.splitlines().count(signature), 1)
+        before_wired, after_wired = (text.split(signature, 1)[1] for text in (original, actual))
         collector, suffix = after_wired.split("\n}\n", 1)
         self.assertNotIn("RTM_GETNEIGH", collector)
-        # Keep upstream filtering, limits and returned host fields verbatim.
+        # Only the cache reset may disappear from the upstream error path.
         start = before_wired.index("let out = [], per = {};")
         end = before_wired.index("\n\t\t});", before_wired.index("push(out, {", start))
-        self.assertIn(before_wired[start:end], collector)
+        expected = before_wired[start:end].replace("\t\tfdb_last = null;\n", "")
+        self.assertIn(expected, collector)
         self.assertEqual(before_wired.split("\n}\n", 1)[1], suffix)
         for line in original.splitlines():
             if line.startswith("const NEIGH_FRESH_S "):
@@ -106,6 +108,29 @@ class VantageIntegrationTests(unittest.TestCase):
     def test_unrelated_local_variable_is_preserved(self):
         source = (SOURCE / PLUGIN).read_text(encoding="utf-8")
         self.check_adaptation(source + "\nfunction other() { let tb = {}; return tb; }\n")
+
+    def test_wired_reply_contract_survives_cache_removal(self):
+        source = (SOURCE / PLUGIN).read_text(encoding="utf-8")
+        # Exercise the reply contract even when testing an older checkout.
+        if "function wired()" in source:
+            source = source.replace("function wired()", "function wired(reply)")
+            source = source.replace("hosts = wired()", "reply = {}, hosts = wired(reply)")
+            source = source.replace("let reply = (hosts == null) ? { hosts: [], crowded: true } : { hosts };",
+                                    "reply.hosts = hosts ?? [];\n\t\t\tif (hosts == null) reply.crowded = true;")
+            source = source.replace("let out = [], per = {};\n", """let out = [], per = {};
+\tif (type(fdb) != 'array') {
+\t\tfdb_last = null;
+\t\treply.unavailable = true;
+\t\treturn out;
+\t}
+""", 1)
+        else:
+            source = source.replace("function wired(reply)", "function wired( reply )")
+        self.check_adaptation(source)
+
+    def test_unexpected_cache_read_rejected_before_install(self):
+        self.assert_upstream_drift_rejected("let out = [], per = {};",
+                                            "let out = [], per = {};\n\tif (fdb_last) return [];")
 
     def check_adaptation(self, original):
         with tempfile.TemporaryDirectory() as directory:

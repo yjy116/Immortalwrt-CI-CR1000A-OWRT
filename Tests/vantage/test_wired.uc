@@ -62,7 +62,10 @@ let many = '';
 for (let i = 0; i < 129; i++)
 	many += record(sprintf('02:00:5e:00:54:%02x', i), 1, {});
 writefile(NET + '/br-lan/brforward', many);
-equal(length(hosts().hosts), 129, 'existing per-port cap does not hide other bridges');
+reply = hosts();
+equal(length(reply.hosts), 129, 'existing per-port cap does not hide other bridges');
+if (index(readfile(PLUGIN), 'function wired(reply)') >= 0)
+	equal(reply.truncated, true, 'upstream signals a truncated list to the dashboard');
 writefile(NET + '/br-lan/brforward', dynamic + 'x');
 let error = null;
 try { hosts(); } catch (e) { error = e; }

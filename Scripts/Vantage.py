@@ -19,6 +19,7 @@ READ = """\tlet fdb = read_bridge_fdb(NET, FDB_LIMIT, FDB_ENTRY);
 # Only match indented bodies of top-level functions, never another declaration.
 BODY = r"(?:[ \t].*\n|\n)*"
 COMMENTS = r"(?://.*\n)*"
+WIRED = rf"^(?P<header>function wired\([^()\n]*\) \{{\n){BODY}^\}}$"
 
 
 def replace_once(source, pattern, replacement):
@@ -59,7 +60,9 @@ def software_wired(match):
         raise ValueError("wired(): unexpected bridge cache or AF_BRIDGE query")
     if code_only(match.group()).count("rtnl.request(") != 1:
         raise ValueError("wired(): unexpected additional netlink request")
-    # Only the byte-order estimate and the cache write belong after push().
+    # Newer versions clear the cache on a failed dump. Keep the upstream
+    # reply.unavailable and reply.truncated handling, not the cache state.
+    after = re.sub(r"^\t\tfdb_last = null;\n", "", after, flags=re.MULTILINE)
     after = replace_once(after, r"^\n?(?:\t\t//.*\n)*\t\tlet a = .*fdb_le .*tb\.ages.*;\n"
                          r"\n\t\tif \(a && .*\) \{\n(?:\t\t\t.*\n|\n)*\t\t\}\n", "")
     after = replace_once(after, r"^\tfdb_last = .*;\n\n?", "")
@@ -71,14 +74,14 @@ def software_wired(match):
         if token not in code:
             raise ValueError(f"wired(): missing host handling: {token}")
     note = "// CR1000A: use brforward, not the cached hardware dump described above.\n"
-    return note + "function wired() {\n" + READ + after
+    return note + match["header"] + READ + after
 
 
 def transform(source):
     check_input(code_only(source))
     source = replace_once(source, "^" + re.escape(RTNL) + "$", RTNL + "\n" + IMPORT)
     source = without_cache(source)
-    source = replace_once(source, rf"^function wired\(\) \{{\n{BODY}^\}}$", software_wired)
+    source = replace_once(source, WIRED, software_wired)
     obsolete = re.search(r"\b(AF_BRIDGE|bridge_table|fdb_last|fdb_le|FDB_DUMP_S|FDB_PARSE)\b",
                          code_only(source))
     if obsolete:
