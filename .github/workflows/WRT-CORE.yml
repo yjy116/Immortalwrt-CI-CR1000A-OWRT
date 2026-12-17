@@ -295,16 +295,23 @@ jobs:
           } > ./upload/PPE-NSS-SOURCE.txt
 
           if [[ $WRT_TEST != 'true' ]]; then
-            mapfile -t MANIFESTS < <(find ./bin/targets/ -type f -name '*.manifest')
+            set -o pipefail
+            # Image/Manifest writes to BIN_DIR; packages/Packages.manifest is an APK index.
+            TARGET_DIR="./bin/targets/$WRT_TARGET/$WRT_SUBTARGET"
+            mapfile -t MANIFESTS < <(find "$TARGET_DIR" -maxdepth 1 -type f \
+              -name '*.manifest' ! -name 'Packages.manifest')
             if [[ ${#MANIFESTS[@]} -eq 0 ]]; then
-              echo '::error::No firmware manifest available to verify PPE/NSS packages'
+              echo "::error::No firmware manifest in $TARGET_DIR to verify PPE/NSS packages"
               exit 1
             fi
             for MANIFEST in "${MANIFESTS[@]}"; do
+              echo "Checking firmware manifest: $MANIFEST"
               bash "$GITHUB_WORKSPACE/Scripts/CheckOwrt.sh" manifest "$MANIFEST"
             done
-            echo "WRT_KVER=$(find ./bin/targets/ -type f -name "*.manifest" -exec grep -oP '^kernel - \K[\d\.]+' {} \;)" >> $GITHUB_ENV
-            echo "WRT_LIST=$(find ./bin/targets/ -type f -name "*.manifest" -exec grep -oP '^luci-(app|theme)[^ ]*' {} \; | tr '\n' ' ')" >> $GITHUB_ENV
+            KVER=$(grep -hoP '^kernel - \K[\d.]+' "${MANIFESTS[@]}" | sort -u)
+            LIST=$(grep -hoP '^luci-(app|theme)[^ ]*' "${MANIFESTS[@]}" | sort -u | paste -sd ' ')
+            echo "WRT_KVER=$KVER" >> "$GITHUB_ENV"
+            echo "WRT_LIST=$LIST" >> "$GITHUB_ENV"
 
             find ./bin/targets/ -iregex ".*\(buildinfo\|json\|sha256sums\|packages\)$" -exec rm -rf {} +
 

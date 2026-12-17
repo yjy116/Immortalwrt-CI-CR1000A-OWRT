@@ -16,6 +16,15 @@ from test_ppe_nss import REQUIRED, config
 
 
 REQUIRED_PACKAGES = REQUIRED
+TARGET = Path("bin/targets/qualcommax/ipq807x")
+FIRMWARE = TARGET / "immortalwrt-qualcommax-ipq807x.manifest"
+BASE_MANIFEST = "kernel - 6.18.66-r1\n" + "".join(f"{name} - 1.0-r1\n" for name in REQUIRED_PACKAGES)
+
+
+def write_apk_index(root):
+    index = root / TARGET / "packages/Packages.manifest"
+    index.parent.mkdir(parents=True)
+    index.write_text("Package: kmod-dsa-rtl9303-spi\nVersion: 20261123-r1\n", encoding="utf-8")
 
 
 def workflow(name):
@@ -55,27 +64,55 @@ class OwrtConfigTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.check_config(["cr1000a-support"])
 
-    def test_release_checks_base_manifest_without_assuming_device_packages(self):
+    def check_release(self, root, mode):
         steps = workflow("WRT-CORE.yml")["jobs"]["core"]["steps"]
         packaging = next(step["run"] for step in steps if step["name"] == "Package Firmware")
-        validation = "mapfile -t MANIFESTS" + packaging.split("mapfile -t MANIFESTS", 1)[1]
-        validation = validation.split('echo "WRT_KVER=', 1)[0]
-        manifest = "".join(f"{name} - 1.0-r1\n" for name in REQUIRED_PACKAGES)
+        validation = packaging.split("if [[ $WRT_TEST != 'true' ]]; then", 1)[1]
+        validation = validation.split("find ./bin/targets/ -iregex", 1)[0]
+        environment = {
+            "GITHUB_WORKSPACE": REPO.as_posix(), "WRT_CONFIG": f"CR1000A-WIFI-{mode}",
+            "WRT_TARGET": "qualcommax", "WRT_SUBTARGET": "ipq807x", "GITHUB_ENV": "env",
+        }
+        run_bash("set -e\n" + validation, root, environment)
+        return (root / "env").read_text(encoding="utf-8").splitlines()
+
+    def test_release_checks_base_manifest_without_assuming_device_packages(self):
+        manifest = BASE_MANIFEST
         scenarios = (None, manifest, manifest.replace("\nqca-ppe-qos - 1.0-r1\n", "\n"),
+                     manifest.replace("kmod-dsa-rtl9303-spi - 1.0-r1\n", ""),
                      manifest + "kmod-ath11k - 1.0-r1\n")
         for mode, content in product(("YES", "NO"), scenarios):
             with self.subTest(mode=mode, content=content), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
-                target = root / "bin/targets/qualcommax/ipq807x"
-                target.mkdir(parents=True)
+                (root / TARGET).mkdir(parents=True)
                 if content is not None:
-                    (target / "cr1000a.manifest").write_text(content, encoding="utf-8")
-                environment = {"GITHUB_WORKSPACE": REPO.as_posix(),
-                               "WRT_CONFIG": f"CR1000A-WIFI-{mode}"}
+                    (root / FIRMWARE).write_text(content, encoding="utf-8")
                 valid = content == manifest or (mode == "YES" and content == scenarios[-1])
                 outcome = nullcontext() if valid else self.assertRaises(subprocess.CalledProcessError)
                 with outcome:
-                    run_bash(validation, root, environment)
+                    self.check_release(root, mode)
+
+    def test_apk_index_is_not_an_installed_package_manifest(self):
+        for mode in ("YES", "NO"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                write_apk_index(root)
+                (root / FIRMWARE).write_text(BASE_MANIFEST, encoding="utf-8")
+                other = root / TARGET.parent / "ipq60xx/other.manifest"
+                other.parent.mkdir()
+                other.write_text(BASE_MANIFEST.replace("6.18.66", "6.18.65") + "luci-app-other - 1.0-r1\n",
+                                 encoding="utf-8")
+                values = self.check_release(root, mode)
+                self.assertEqual(["WRT_KVER=6.18.66", "WRT_LIST=luci-app-qca-ppe-qos"],
+                                 [line.strip() for line in values])
+
+    def test_release_requires_target_manifest_even_when_apk_index_exists(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            write_apk_index(root)
+            with self.assertRaises(subprocess.CalledProcessError) as error:
+                self.check_release(root, "NO")
+            self.assertIn("No firmware manifest", error.exception.stdout)
 
     def test_scheduler_watches_fork_owrt_but_dispatches_ci_main(self):
         jobs = workflow("Auto-Build.yml")["jobs"]
